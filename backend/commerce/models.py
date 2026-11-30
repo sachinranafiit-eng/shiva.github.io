@@ -287,3 +287,21 @@ class CommercePayment(TimeStampedModel):
 
     def __str__(self):
         return f'{self.provider} {self.order.order_number}'
+
+
+class ProductImportBatch(TimeStampedModel):
+    STATUS_CHOICES = [('uploaded', 'Uploaded'), ('validated', 'Validated'), ('approved', 'Approved'), ('rejected', 'Rejected')]
+    file = models.FileField(upload_to='commerce/imports/%Y/%m/')
+    original_filename = models.CharField(max_length=255)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='uploaded', db_index=True)
+    total_rows = models.PositiveIntegerField(default=0)
+    valid_rows = models.PositiveIntegerField(default=0)
+    invalid_rows = models.PositiveIntegerField(default=0)
+    staged_rows = models.JSONField(default=list, blank=True)
+    error_report = models.JSONField(default=list, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='commerce_import_batches')
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='commerce_imports_approved')
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f'Import {self.pk}: {self.original_filename} ({self.status})'
