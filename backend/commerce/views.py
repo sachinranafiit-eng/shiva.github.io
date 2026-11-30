@@ -1,3 +1,7 @@
+import csv, io
+from decimal import Decimal, InvalidOperation
+from django.http import HttpResponse
+from django.utils import timezone
 from django.db.models import Q
 from django.db import transaction
 from rest_framework.views import APIView
@@ -10,7 +14,7 @@ from uuid import UUID
 from rest_framework import generics, viewsets, filters
 from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.throttling import AnonRateThrottle
-from .models import Brand, ProductCategory, CommerceProduct, Inquiry, ShoppingCart, CartItem, WishlistItem, CommerceOrder
+from .models import Brand, ProductCategory, CommerceProduct, Inquiry, ShoppingCart, CartItem, WishlistItem, CommerceOrder, ProductImportBatch, ProductSource, ProductPriceAudit
 from .serializers import BrandSerializer, ProductCategorySerializer, CommerceProductSerializer, InquiryCreateSerializer, CartItemInputSerializer, CartQuantitySerializer, CheckoutSerializer, OrderSerializer, WishlistSerializer
 from .checkout import build_order
 
@@ -172,3 +176,87 @@ class ProductCompareView(APIView):
         products=CommerceProduct.objects.filter(id__in=ids,status='published').select_related('brand','category').prefetch_related('specifications','images')
         if products.count()!=len(set(ids)): raise ValidationError({'ids':'One or more products are unavailable.'})
         return Response(CommerceProductSerializer(products,many=True).data)
+
+
+class ProductImportView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request, batch_id=None):
+        if batch_id:
+            batch = ProductImportBatch.objects.get(pk=batch_id)
+            return Response({'id': batch.id, 'filename': batch.original_filename, 'status': batch.status, 'total_rows': batch.total_rows, 'valid_rows': batch.valid_rows, 'invalid_rows': batch.invalid_rows, 'errors': batch.error_report})
+        return Response([{'id': b.id, 'filename': b.original_filename, 'status': b.status, 'total_rows': b.total_rows, 'valid_rows': b.valid_rows, 'invalid_rows': b.invalid_rows, 'created_at': b.created_at} for b in ProductImportBatch.objects.all()[:100]])
+
+    def post(self, request, batch_id=None):
+        if batch_id is None:
+            upload = request.FILES.get('file')
+            if not upload: raise ValidationError({'file': 'Upload a CSV file.'})
+            if not upload.name.lower().endswith('.csv'): raise ValidationError({'file': 'Only CSV files are supported in this import version.'})
+            if upload.size > 5 * 1024 * 1024: raise ValidationError({'file': 'Maximum file size is 5 MB.'})
+            try:
+                content = upload.read().decode('utf-8-sig')
+                reader = csv.DictReader(io.StringIO(content))
+                required = {'sku', 'name'}
+                headers = set(reader.fieldnames or [])
+                if not required.issubset(headers): raise ValidationError({'headers': 'CSV must include sku and name columns.'})
+                staged, errors, seen = [], [], set()
+                for line, raw in enumerate(reader, start=2):
+                    row = {str(k).strip(): (v or '').strip() for k, v in raw.items() if k}
+                    issue = []
+                    sku, name = row.get('sku', ''), row.get('name', '')
+                    if not sku or len(sku) > 64: issue.append('SKU is required and must be at most 64 characters.')
+                    if not name or len(name) > 180: issue.append('Name is required and must be at most 180 characters.')
+                    if sku in seen: issue.append('Duplicate SKU in this file.')
+                    seen.add(sku)
+                    for field in ('mrp', 'selling_price', 'gst_rate'):
+                        if row.get(field):
+                            try:
+                                value = Decimal(row[field])
+                                if value < 0 or (field == 'gst_rate' and value > 100): issue.append(f'{field} is outside the allowed range.')
+                            except InvalidOperation: issue.append(f'{field} must be a valid number.')
+                    if row.get('price_mode') and row['price_mode'] not in ('public', 'quote'): issue.append('price_mode must be public or quote.')
+                    if row.get('source_url') and not row['source_url'].startswith(('https://', 'http://')): issue.append('source_url must be an HTTP(S) URL.')
+                    staged.append({'line': line, 'row': row, 'valid': not issue, 'errors': issue})
+                    if issue: errors.append({'line': line, 'sku': sku, 'errors': issue})
+                batch = ProductImportBatch.objects.create(file=upload, original_filename=upload.name, status='validated' if staged and not errors else 'uploaded', total_rows=len(staged), valid_rows=sum(1 for x in staged if x['valid']), invalid_rows=len(errors), staged_rows=staged, error_report=errors, created_by=request.user)
+                return Response({'id': batch.id, 'status': batch.status, 'total_rows': batch.total_rows, 'valid_rows': batch.valid_rows, 'invalid_rows': batch.invalid_rows, 'errors': errors, 'message': 'Rows are staged only; no product has been published or changed.'}, status=201)
+            except UnicodeDecodeError: raise ValidationError({'file': 'CSV must be UTF-8 encoded.'})
+        batch = ProductImportBatch.objects.select_for_update().filter(pk=batch_id).first()
+        if not batch: raise ValidationError({'batch': 'Import batch not found.'})
+        if batch.status != 'validated' or batch.invalid_rows: raise ValidationError({'batch': 'Only a fully validated batch can be approved. Correct the CSV and upload again.'})
+        with transaction.atomic():
+            created = updated = 0
+            for entry in batch.staged_rows:
+                row = entry['row']
+                brand = Brand.objects.filter(name__iexact=row.get('brand', '')).first() if row.get('brand') else None
+                if row.get('brand') and not brand: brand = Brand.objects.create(name=row['brand'])
+                category = ProductCategory.objects.filter(name__iexact=row.get('category', '')).first() if row.get('category') else None
+                if row.get('category') and not category: category = ProductCategory.objects.create(name=row['category'])
+                product = CommerceProduct.objects.filter(sku=row['sku']).first()
+                old = None
+                if product:
+                    old = (product.mrp, product.selling_price, product.gst_rate)
+                values = {'name': row['name'], 'brand': brand, 'category': category, 'model_number': row.get('model_number', ''), 'short_description': row.get('short_description', ''), 'description': row.get('description', ''), 'mrp': row.get('mrp') or None, 'selling_price': row.get('selling_price') or None, 'gst_rate': row.get('gst_rate') or '0', 'tax_inclusive': row.get('tax_inclusive', '').lower() in ('1', 'true', 'yes'), 'price_mode': row.get('price_mode') or 'public', 'stock_quantity': int(row.get('stock_quantity') or 0), 'track_inventory': row.get('track_inventory', '').lower() in ('1', 'true', 'yes'), 'status': 'draft'}
+                if product:
+                    for key, value in values.items(): setattr(product, key, value)
+                    product.save(); updated += 1
+                    new = (product.mrp, product.selling_price, product.gst_rate)
+                    if old != new: ProductPriceAudit.objects.create(product=product, old_mrp=old[0], new_mrp=new[0], old_selling_price=old[1], new_selling_price=new[1], old_gst_rate=old[2], new_gst_rate=new[2], reason='Approved CSV import', actor=request.user)
+                else:
+                    product = CommerceProduct.objects.create(sku=row['sku'], created_by=request.user, **values); created += 1
+                if row.get('source_url'):
+                    ProductSource.objects.create(product=product, source_type='supplier', source_name='CSV import', source_url=row['source_url'], verification_status='unverified', notes='Imported source requires independent verification.')
+            batch.status='approved'; batch.approved_by=request.user; batch.approved_at=timezone.now(); batch.save(update_fields=['status','approved_by','approved_at','updated_at'])
+        return Response({'id': batch.id, 'status': batch.status, 'created': created, 'updated': updated, 'message': 'Products were imported as drafts. Review product data and publish individually after verification.'})
+
+class ProductExportView(APIView):
+    permission_classes = [IsAdminUser]
+    def get(self, request):
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = 'attachment; filename="shiva-products-export.csv"'
+        response.write('\ufeff')
+        fields = ['sku','name','brand','category','model_number','short_description','description','mrp','selling_price','gst_rate','tax_inclusive','price_mode','stock_quantity','track_inventory','status']
+        writer = csv.DictWriter(response, fieldnames=fields); writer.writeheader()
+        for p in CommerceProduct.objects.select_related('brand','category').order_by('sku'):
+            writer.writerow({'sku':p.sku,'name':p.name,'brand':p.brand.name if p.brand else '', 'category':p.category.name if p.category else '', 'model_number':p.model_number,'short_description':p.short_description,'description':p.description,'mrp':p.mrp or '', 'selling_price':p.selling_price or '', 'gst_rate':p.gst_rate,'tax_inclusive':p.tax_inclusive,'price_mode':p.price_mode,'stock_quantity':p.stock_quantity,'track_inventory':p.track_inventory,'status':p.status})
+        return response
