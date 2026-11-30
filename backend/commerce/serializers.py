@@ -76,7 +76,7 @@ class CheckoutSerializer(serializers.Serializer):
     address_line2 = serializers.CharField(max_length=255, required=False, allow_blank=True)
     city = serializers.CharField(max_length=100)
     state = serializers.CharField(max_length=100)
-    postal_code = serializers.RegexField(r'^\d{6}, error_messages={'invalid': 'Enter a valid 6-digit Indian PIN code.'})
+    postal_code = serializers.RegexField(r'^\d{6}$', error_messages={'invalid': 'Enter a valid 6-digit Indian PIN code.'})
     country = serializers.CharField(max_length=80, default='India')
     payment_method = serializers.ChoiceField(choices=['cod', 'razorpay'])
     customer_note = serializers.CharField(required=False, allow_blank=True)
