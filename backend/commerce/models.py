@@ -88,7 +88,6 @@ class CommerceProduct(TimeStampedModel):
 
     class Meta:
         ordering = ['name']
-        indexes = [models.Index(fields=['status', 'category']), models.Index(fields=['status', 'brand']), models.Index(fields=['status', 'selling_price'])]
         constraints = [models.CheckConstraint(condition=models.Q(stock_quantity__gte=0), name='commerce_product_stock_nonnegative')]
 
     def save(self, *args, **kwargs):
