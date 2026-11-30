@@ -200,3 +200,90 @@ class Inquiry(TimeStampedModel):
 
     def __str__(self):
         return f'{self.customer_name} - {self.product_name_snapshot or "General inquiry"}'
+
+
+class ShoppingCart(TimeStampedModel):
+    """Cart can belong to a signed-in customer or a browser-held random token."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name='commerce_carts')
+    guest_token = models.UUIDField(null=True, blank=True, unique=True, db_index=True)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f'Cart {self.pk}'
+
+
+class CartItem(TimeStampedModel):
+    cart = models.ForeignKey(ShoppingCart, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(CommerceProduct, on_delete=models.PROTECT, related_name='cart_items')
+    quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['cart', 'product'], name='commerce_cart_product_unique')]
+
+
+class WishlistItem(TimeStampedModel):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='commerce_wishlist')
+    product = models.ForeignKey(CommerceProduct, on_delete=models.CASCADE, related_name='wishlisted_by')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'product'], name='commerce_wishlist_product_unique')]
+
+
+class CommerceOrder(TimeStampedModel):
+    STATUS_CHOICES = [('pending', 'Pending'), ('confirmed', 'Confirmed'), ('processing', 'Processing'), ('shipped', 'Shipped'), ('delivered', 'Delivered'), ('cancelled', 'Cancelled'), ('refunded', 'Refunded')]
+    PAYMENT_METHODS = [('razorpay', 'Razorpay'), ('cod', 'Cash on Delivery')]
+    PAYMENT_STATES = [('pending', 'Pending'), ('paid', 'Paid'), ('failed', 'Failed'), ('cod_due', 'COD collection due'), ('refunded', 'Refunded')]
+    order_number = models.CharField(max_length=32, unique=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='commerce_orders')
+    customer_name = models.CharField(max_length=120)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=20)
+    address_line1 = models.CharField(max_length=255)
+    address_line2 = models.CharField(max_length=255, blank=True)
+    city = models.CharField(max_length=100)
+    state = models.CharField(max_length=100)
+    postal_code = models.CharField(max_length=12)
+    country = models.CharField(max_length=80, default='India')
+    payment_method = models.CharField(max_length=12, choices=PAYMENT_METHODS)
+    payment_status = models.CharField(max_length=12, choices=PAYMENT_STATES, default='pending')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='pending')
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    tax_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    shipping_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    grand_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    customer_note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.order_number
+
+
+class CommerceOrderItem(models.Model):
+    order = models.ForeignKey(CommerceOrder, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(CommerceProduct, null=True, blank=True, on_delete=models.SET_NULL)
+    sku_snapshot = models.CharField(max_length=64)
+    name_snapshot = models.CharField(max_length=180)
+    model_snapshot = models.CharField(max_length=120, blank=True)
+    quantity = models.PositiveIntegerField()
+    unit_price = models.DecimalField(max_digits=12, decimal_places=2)
+    gst_rate = models.DecimalField(max_digits=5, decimal_places=2)
+    tax_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    line_total = models.DecimalField(max_digits=12, decimal_places=2)
+
+
+class CommercePayment(TimeStampedModel):
+    order = models.ForeignKey(CommerceOrder, on_delete=models.PROTECT, related_name='payments')
+    provider = models.CharField(max_length=20, default='razorpay')
+    provider_order_id = models.CharField(max_length=120, blank=True, db_index=True)
+    provider_payment_id = models.CharField(max_length=120, blank=True, db_index=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, default='INR')
+    status = models.CharField(max_length=16, default='created')
+    signature_verified = models.BooleanField(default=False)
+    idempotency_key = models.CharField(max_length=100, unique=True)
+    raw_event = models.JSONField(default=dict, blank=True)
+
+    def __str__(self):
+        return f'{self.provider} {self.order.order_number}'
