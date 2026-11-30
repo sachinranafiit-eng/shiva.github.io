@@ -303,5 +303,8 @@ class ProductImportBatch(TimeStampedModel):
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='commerce_imports_approved')
     approved_at = models.DateTimeField(null=True, blank=True)
 
+    class Meta:
+        ordering = ['-created_at']
+
     def __str__(self):
         return f'Import {self.pk}: {self.original_filename} ({self.status})'
