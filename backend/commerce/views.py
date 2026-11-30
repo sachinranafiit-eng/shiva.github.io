@@ -221,7 +221,7 @@ class ProductImportView(APIView):
                 batch = ProductImportBatch.objects.create(file=upload, original_filename=upload.name, status='validated' if staged and not errors else 'uploaded', total_rows=len(staged), valid_rows=sum(1 for x in staged if x['valid']), invalid_rows=len(errors), staged_rows=staged, error_report=errors, created_by=request.user)
                 return Response({'id': batch.id, 'status': batch.status, 'total_rows': batch.total_rows, 'valid_rows': batch.valid_rows, 'invalid_rows': batch.invalid_rows, 'errors': errors, 'message': 'Rows are staged only; no product has been published or changed.'}, status=201)
             except UnicodeDecodeError: raise ValidationError({'file': 'CSV must be UTF-8 encoded.'})
-        batch = ProductImportBatch.objects.select_for_update().filter(pk=batch_id).first()
+        batch = ProductImportBatch.objects.filter(pk=batch_id).first()
         if not batch: raise ValidationError({'batch': 'Import batch not found.'})
         if batch.status != 'validated' or batch.invalid_rows: raise ValidationError({'batch': 'Only a fully validated batch can be approved. Correct the CSV and upload again.'})
         with transaction.atomic():
