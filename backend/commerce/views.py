@@ -212,12 +212,17 @@ class ProductImportView(APIView):
                         if row.get(field):
                             try:
                                 value = Decimal(row[field])
-                                if value < 0 or (field == 'gst_rate' and value > 100): issue.append(f'{field} is outside the allowed range.')
+                                if not value.is_finite() or value < 0 or (field == 'gst_rate' and value > 100): issue.append(f'{field} is outside the allowed range.')
                             except InvalidOperation: issue.append(f'{field} must be a valid number.')
                     if row.get('price_mode') and row['price_mode'] not in ('public', 'quote'): issue.append('price_mode must be public or quote.')
+                    if row.get('stock_quantity'):
+                        try:
+                            if int(row['stock_quantity']) < 0: issue.append('stock_quantity cannot be negative.')
+                        except ValueError: issue.append('stock_quantity must be a whole number.')
                     if row.get('source_url') and not row['source_url'].startswith(('https://', 'http://')): issue.append('source_url must be an HTTP(S) URL.')
                     staged.append({'line': line, 'row': row, 'valid': not issue, 'errors': issue})
                     if issue: errors.append({'line': line, 'sku': sku, 'errors': issue})
+                upload.seek(0)
                 batch = ProductImportBatch.objects.create(file=upload, original_filename=upload.name, status='validated' if staged and not errors else 'uploaded', total_rows=len(staged), valid_rows=sum(1 for x in staged if x['valid']), invalid_rows=len(errors), staged_rows=staged, error_report=errors, created_by=request.user)
                 return Response({'id': batch.id, 'status': batch.status, 'total_rows': batch.total_rows, 'valid_rows': batch.valid_rows, 'invalid_rows': batch.invalid_rows, 'errors': errors, 'message': 'Rows are staged only; no product has been published or changed.'}, status=201)
             except UnicodeDecodeError: raise ValidationError({'file': 'CSV must be UTF-8 encoded.'})
