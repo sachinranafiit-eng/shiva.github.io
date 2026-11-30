@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.utils import timezone
 from .models import Brand, ProductCategory, CommerceProduct, ProductImage, ProductSpecification, ProductDocument, ProductPriceAudit, ProductSource, Inquiry
 
 class ProductImageInline(admin.TabularInline):
@@ -27,6 +28,19 @@ class CommerceProductAdmin(admin.ModelAdmin):
     prepopulated_fields = {'slug': ('name',)}
     inlines = [ProductImageInline, ProductSpecificationInline, ProductDocumentInline, ProductSourceInline]
     readonly_fields = ('created_at', 'updated_at')
+
+    def save_model(self, request, obj, form, change):
+        previous = CommerceProduct.objects.get(pk=obj.pk) if change else None
+        super().save_model(request, obj, form, change)
+        if previous and any(getattr(previous, field) != getattr(obj, field) for field in ('mrp', 'selling_price', 'gst_rate')):
+            ProductPriceAudit.objects.create(
+                product=obj,
+                old_mrp=previous.mrp, new_mrp=obj.mrp,
+                old_selling_price=previous.selling_price, new_selling_price=obj.selling_price,
+                old_gst_rate=previous.gst_rate, new_gst_rate=obj.gst_rate,
+                reason='Super Admin product edit', actor=request.user,
+            )
+
     fieldsets = ((None, {'fields': ('sku', 'slug', 'name', 'model_number', 'brand', 'category', 'short_description', 'description')}), ('Public pricing and tax', {'fields': ('price_mode', 'mrp', 'selling_price', 'gst_rate', 'tax_inclusive')}), ('Inventory and shipping', {'fields': ('track_inventory', 'stock_quantity', 'minimum_order_quantity', 'weight_kg', 'dimensions')}), ('Product information', {'fields': ('warranty_text', 'country_of_origin', 'status', 'featured')}), ('SEO', {'fields': ('seo_title', 'seo_description')}), ('Audit', {'fields': ('created_by', 'created_at', 'updated_at')}))
 
 @admin.register(Brand)
@@ -58,6 +72,12 @@ class ProductSourceAdmin(admin.ModelAdmin):
     list_filter = ('source_type', 'verification_status')
     search_fields = ('product__sku', 'product__name', 'source_name')
     readonly_fields = ('reviewed_by', 'reviewed_at')
+
+    def save_model(self, request, obj, form, change):
+        if change and 'verification_status' in form.changed_data and obj.verification_status in ('verified', 'rejected'):
+            obj.reviewed_by = request.user
+            obj.reviewed_at = timezone.now()
+        super().save_model(request, obj, form, change)
 
 @admin.register(Inquiry)
 class InquiryAdmin(admin.ModelAdmin):
