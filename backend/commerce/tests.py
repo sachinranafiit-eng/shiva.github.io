@@ -74,3 +74,48 @@ class CommerceCartCheckoutTests(TestCase):
         }, format='json', HTTP_X_CART_TOKEN=str(self.cart.guest_token) if self.cart.guest_token else '')
         self.assertEqual(response.status_code, 503)
         self.assertFalse(CommerceOrder.objects.exists())
+
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from .models import ProductImportBatch, ProductSource
+
+class CommerceCsvImportExportTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(username='catalog-admin', password='test-pass-123', is_staff=True)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.admin)
+
+    def test_csv_upload_stages_rows_without_publishing(self):
+        payload = b'sku,name,brand,category,selling_price,gst_rate,source_url\\nCSV-001,Demo Camera,Demo Brand,CCTV,1250,18,https://manufacturer.example/product\\n'
+        upload = SimpleUploadedFile('catalog.csv', payload, content_type='text/csv')
+        response = self.client.post('/api/commerce/admin/imports/', {'file': upload}, format='multipart')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['valid_rows'], 1)
+        self.assertFalse(CommerceProduct.objects.filter(sku='CSV-001').exists())
+
+    def test_approved_import_creates_draft_and_unverified_source(self):
+        payload = b'sku,name,brand,category,selling_price,gst_rate,source_url\\nCSV-002,Demo Camera,Demo Brand,CCTV,1250,18,https://manufacturer.example/product\\n'
+        upload = SimpleUploadedFile('catalog.csv', payload, content_type='text/csv')
+        staged = self.client.post('/api/commerce/admin/imports/', {'file': upload}, format='multipart')
+        batch_id = staged.data['id']
+        approved = self.client.post(f'/api/commerce/admin/imports/{batch_id}/', {}, format='json')
+        self.assertEqual(approved.status_code, 200)
+        product = CommerceProduct.objects.get(sku='CSV-002')
+        self.assertEqual(product.status, 'draft')
+        self.assertEqual(product.selling_price, 1250)
+        self.assertEqual(ProductSource.objects.get(product=product).verification_status, 'unverified')
+
+    def test_invalid_csv_row_cannot_be_approved(self):
+        payload = b'sku,name,selling_price\\nCSV-003,Demo Camera,not-a-number\\n'
+        upload = SimpleUploadedFile('bad.csv', payload, content_type='text/csv')
+        staged = self.client.post('/api/commerce/admin/imports/', {'file': upload}, format='multipart')
+        self.assertEqual(staged.data['invalid_rows'], 1)
+        approved = self.client.post(f"/api/commerce/admin/imports/{staged.data['id']}/", {}, format='json')
+        self.assertEqual(approved.status_code, 400)
+        self.assertFalse(CommerceProduct.objects.filter(sku='CSV-003').exists())
+
+    def test_export_is_staff_only_and_contains_no_cost_fields(self):
+        response = self.client.get('/api/commerce/admin/export/')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('sku,name,brand,category', response.content.decode('utf-8'))
+        self.assertNotIn('cost_price', response.content.decode('utf-8'))
