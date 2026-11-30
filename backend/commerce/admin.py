@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.utils import timezone
-from .models import Brand, ProductCategory, CommerceProduct, ProductImage, ProductSpecification, ProductDocument, ProductPriceAudit, ProductSource, Inquiry
+from .models import Brand, ProductCategory, CommerceProduct, ProductImage, ProductSpecification, ProductDocument, ProductPriceAudit, ProductSource, Inquiry, ShoppingCart, CartItem, WishlistItem, CommerceOrder, CommerceOrderItem, CommercePayment
 
 class ProductImageInline(admin.TabularInline):
     model = ProductImage
@@ -86,3 +86,41 @@ class InquiryAdmin(admin.ModelAdmin):
     search_fields = ('customer_name', 'phone', 'email', 'product_name_snapshot')
     list_editable = ('status',)
     readonly_fields = ('created_at', 'updated_at', 'product_name_snapshot', 'model_snapshot')
+
+
+class CartItemInline(admin.TabularInline):
+    model = CartItem
+    extra = 0
+
+@admin.register(ShoppingCart)
+class ShoppingCartAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user', 'guest_token', 'is_active', 'created_at')
+    list_filter = ('is_active',)
+    inlines = [CartItemInline]
+
+@admin.register(WishlistItem)
+class WishlistItemAdmin(admin.ModelAdmin):
+    list_display = ('user', 'product', 'created_at')
+    search_fields = ('user__username', 'product__name', 'product__sku')
+
+class OrderItemInline(admin.TabularInline):
+    model = CommerceOrderItem
+    extra = 0
+    readonly_fields = ('sku_snapshot', 'name_snapshot', 'model_snapshot', 'quantity', 'unit_price', 'gst_rate', 'tax_amount', 'line_total')
+
+@admin.register(CommerceOrder)
+class CommerceOrderAdmin(admin.ModelAdmin):
+    list_display = ('order_number', 'customer_name', 'phone', 'payment_method', 'payment_status', 'status', 'grand_total', 'created_at')
+    list_filter = ('status', 'payment_method', 'payment_status', 'created_at')
+    search_fields = ('order_number', 'customer_name', 'phone', 'email')
+    list_editable = ('status',)
+    readonly_fields = ('order_number', 'user', 'customer_name', 'email', 'phone', 'address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country', 'payment_method', 'payment_status', 'subtotal', 'tax_total', 'shipping_total', 'grand_total', 'created_at', 'updated_at')
+    inlines = [OrderItemInline]
+
+@admin.register(CommercePayment)
+class CommercePaymentAdmin(admin.ModelAdmin):
+    list_display = ('order', 'provider', 'provider_order_id', 'provider_payment_id', 'amount', 'status', 'signature_verified', 'created_at')
+    readonly_fields = tuple(f.name for f in CommercePayment._meta.fields)
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
