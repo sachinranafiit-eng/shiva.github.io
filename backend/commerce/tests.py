@@ -34,13 +34,14 @@ class CommerceCatalogTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
+import uuid
 from django.contrib.auth.models import User
 from .models import ShoppingCart, CartItem, CommerceOrder
 
 class CommerceCartCheckoutTests(TestCase):
     def setUp(self):
         self.product = CommerceProduct.objects.create(sku='CART-001', name='Cart IP Camera', selling_price='1000.00', gst_rate='18', status='published', track_inventory=True, stock_quantity=5)
-        self.cart = ShoppingCart.objects.create()
+        self.cart = ShoppingCart.objects.create(guest_token=uuid.uuid4())
         self.client = APIClient()
 
     def test_guest_cart_returns_token_and_adds_product(self):
