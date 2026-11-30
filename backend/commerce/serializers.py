@@ -43,7 +43,7 @@ class InquiryCreateSerializer(serializers.ModelSerializer):
         fields = ['id', 'customer_name', 'phone', 'email', 'product', 'quantity', 'message', 'source_page', 'created_at']
         read_only_fields = ['id', 'created_at']
     def validate_phone(self, value):
-        digits = re.sub(r'\\D', '', value)
+        digits = re.sub(r'\D', '', value)
         if not 10 <= len(digits) <= 15:
             raise serializers.ValidationError('Enter a valid phone number.')
         return value.strip()
