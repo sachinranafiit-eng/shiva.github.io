@@ -86,7 +86,7 @@ class CommerceCsvImportExportTests(TestCase):
         self.client.force_authenticate(user=self.admin)
 
     def test_csv_upload_stages_rows_without_publishing(self):
-        payload = b'sku,name,brand,category,selling_price,gst_rate,source_url\\nCSV-001,Demo Camera,Demo Brand,CCTV,1250,18,https://manufacturer.example/product\\n'
+        payload = b'sku,name,brand,category,selling_price,gst_rate,source_url\nCSV-001,Demo Camera,Demo Brand,CCTV,1250,18,https://manufacturer.example/product\n'
         upload = SimpleUploadedFile('catalog.csv', payload, content_type='text/csv')
         response = self.client.post('/api/commerce/admin/imports/', {'file': upload}, format='multipart')
         self.assertEqual(response.status_code, 201)
@@ -94,7 +94,7 @@ class CommerceCsvImportExportTests(TestCase):
         self.assertFalse(CommerceProduct.objects.filter(sku='CSV-001').exists())
 
     def test_approved_import_creates_draft_and_unverified_source(self):
-        payload = b'sku,name,brand,category,selling_price,gst_rate,source_url\\nCSV-002,Demo Camera,Demo Brand,CCTV,1250,18,https://manufacturer.example/product\\n'
+        payload = b'sku,name,brand,category,selling_price,gst_rate,source_url\nCSV-002,Demo Camera,Demo Brand,CCTV,1250,18,https://manufacturer.example/product\n'
         upload = SimpleUploadedFile('catalog.csv', payload, content_type='text/csv')
         staged = self.client.post('/api/commerce/admin/imports/', {'file': upload}, format='multipart')
         batch_id = staged.data['id']
@@ -106,7 +106,7 @@ class CommerceCsvImportExportTests(TestCase):
         self.assertEqual(ProductSource.objects.get(product=product).verification_status, 'unverified')
 
     def test_invalid_csv_row_cannot_be_approved(self):
-        payload = b'sku,name,selling_price\\nCSV-003,Demo Camera,not-a-number\\n'
+        payload = b'sku,name,selling_price\nCSV-003,Demo Camera,not-a-number\n'
         upload = SimpleUploadedFile('bad.csv', payload, content_type='text/csv')
         staged = self.client.post('/api/commerce/admin/imports/', {'file': upload}, format='multipart')
         self.assertEqual(staged.data['invalid_rows'], 1)
