@@ -44,9 +44,9 @@ class PublicProductViewSet(viewsets.ReadOnlyModelViewSet):
         if search:
             qs = qs.filter(Q(name__icontains=search) | Q(model_number__icontains=search) | Q(sku__icontains=search) | Q(brand__name__icontains=search) | Q(short_description__icontains=search))
         if params.get('category'):
-            qs = qs.filter(category__slug=params['category'])
+            qs = qs.filter(Q(category__slug=params['category']) | Q(category__name__iexact=params['category']))
         if params.get('brand'):
-            qs = qs.filter(brand__slug=params['brand'])
+            qs = qs.filter(Q(brand__slug=params['brand']) | Q(brand__name__iexact=params['brand']))
         if params.get('min_price'):
             qs = qs.filter(selling_price__gte=params['min_price'], price_mode='public')
         if params.get('max_price'):
