@@ -26,7 +26,7 @@ jobs:
           python backend/manage.py check
           python backend/manage.py makemigrations --check --dry-run
       - name: Run backend tests
-        run: python backend/manage.py test portal.tests
+        run: python backend/manage.py test portal.tests commerce.tests
       - uses: pnpm/action-setup@v4
         with:
           version: 11.19.0
