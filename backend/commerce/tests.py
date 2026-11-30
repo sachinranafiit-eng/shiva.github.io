@@ -32,3 +32,44 @@ class CommerceCatalogTests(TestCase):
     def test_invalid_phone_is_rejected(self):
         response = self.client.post('/api/commerce/inquiries/', {'customer_name': 'Test Customer', 'phone': '123', 'product': self.product.id}, format='json')
         self.assertEqual(response.status_code, 400)
+
+
+from django.contrib.auth.models import User
+from .models import ShoppingCart, CartItem, CommerceOrder
+
+class CommerceCartCheckoutTests(TestCase):
+    def setUp(self):
+        self.product = CommerceProduct.objects.create(sku='CART-001', name='Cart IP Camera', selling_price='1000.00', gst_rate='18', status='published', track_inventory=True, stock_quantity=5)
+        self.cart = ShoppingCart.objects.create()
+        self.client = APIClient()
+
+    def test_guest_cart_returns_token_and_adds_product(self):
+        response = self.client.get('/api/commerce/cart/')
+        self.assertEqual(response.status_code, 200)
+        token = response.data['cart_token']
+        response = self.client.post('/api/commerce/cart/', {'cart_token': token, 'product_id': self.product.id, 'quantity': 2}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['item_count'], 2)
+
+    def test_cod_checkout_reprices_and_reduces_tracked_stock(self):
+        CartItem.objects.create(cart=self.cart, product=self.product, quantity=2)
+        response = self.client.post('/api/commerce/checkout/', {
+            'cart_token': str(self.cart.guest_token) if self.cart.guest_token else None,
+            'customer_name': 'Test Buyer', 'phone': '9876543210', 'address_line1': '1 Test Road',
+            'city': 'Dehradun', 'state': 'Uttarakhand', 'postal_code': '248001', 'country': 'India', 'payment_method': 'cod'
+        }, format='json', HTTP_X_CART_TOKEN=str(self.cart.guest_token) if self.cart.guest_token else '')
+        self.assertEqual(response.status_code, 201)
+        order = CommerceOrder.objects.get(order_number=response.data['order']['order_number'])
+        self.assertEqual(order.grand_total, 2360)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock_quantity, 3)
+        self.assertEqual(order.payment_status, 'cod_due')
+
+    def test_razorpay_checkout_is_not_falsely_marked_paid(self):
+        CartItem.objects.create(cart=self.cart, product=self.product, quantity=1)
+        response = self.client.post('/api/commerce/checkout/', {
+            'customer_name': 'Test Buyer', 'phone': '9876543210', 'address_line1': '1 Test Road',
+            'city': 'Dehradun', 'state': 'Uttarakhand', 'postal_code': '248001', 'payment_method': 'razorpay'
+        }, format='json', HTTP_X_CART_TOKEN=str(self.cart.guest_token) if self.cart.guest_token else '')
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(CommerceOrder.objects.exists())
