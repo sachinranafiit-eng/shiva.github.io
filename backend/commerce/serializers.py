@@ -57,3 +57,47 @@ class InquiryCreateSerializer(serializers.ModelSerializer):
             validated_data['product_name_snapshot'] = product.name
             validated_data['model_snapshot'] = product.model_number
         return super().create(validated_data)
+
+
+from .models import ShoppingCart, CartItem, CommerceOrder, CommerceOrderItem, WishlistItem
+
+class CartItemInputSerializer(serializers.Serializer):
+    product_id = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1, max_value=1000, default=1)
+
+class CartQuantitySerializer(serializers.Serializer):
+    quantity = serializers.IntegerField(min_value=1, max_value=1000)
+
+class CheckoutSerializer(serializers.Serializer):
+    customer_name = serializers.CharField(max_length=120)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=20)
+    address_line1 = serializers.CharField(max_length=255)
+    address_line2 = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    city = serializers.CharField(max_length=100)
+    state = serializers.CharField(max_length=100)
+    postal_code = serializers.RegexField(r'^\\d{6}$', error_messages={'invalid': 'Enter a valid 6-digit Indian PIN code.'})
+    country = serializers.CharField(max_length=80, default='India')
+    payment_method = serializers.ChoiceField(choices=['cod', 'razorpay'])
+    customer_note = serializers.CharField(required=False, allow_blank=True)
+    def validate_phone(self, value):
+        digits = re.sub(r'\\D', '', value)
+        if not 10 <= len(digits) <= 15: raise serializers.ValidationError('Enter a valid phone number.')
+        return value.strip()
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CommerceOrderItem
+        fields = ['sku_snapshot', 'name_snapshot', 'model_snapshot', 'quantity', 'unit_price', 'gst_rate', 'tax_amount', 'line_total']
+
+class OrderSerializer(serializers.ModelSerializer):
+    items = OrderItemSerializer(many=True, read_only=True)
+    class Meta:
+        model = CommerceOrder
+        fields = ['order_number', 'customer_name', 'phone', 'payment_method', 'payment_status', 'status', 'subtotal', 'tax_total', 'shipping_total', 'grand_total', 'items', 'created_at']
+
+class WishlistSerializer(serializers.ModelSerializer):
+    product = CommerceProductSerializer(read_only=True)
+    class Meta:
+        model = WishlistItem
+        fields = ['id', 'product', 'created_at']
