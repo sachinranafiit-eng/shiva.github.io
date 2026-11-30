@@ -146,7 +146,8 @@ class CheckoutView(CartMixin, APIView):
         return Response({'order':OrderSerializer(order).data,'message':'Order placed. Cash on Delivery collection is due.'},status=status.HTTP_201_CREATED)
 
 class WishlistView(APIView):
-    permission_classes=[IsAdminUser]
+    from rest_framework.permissions import IsAuthenticated
+    permission_classes=[IsAuthenticated]
     def get(self,request):
         return Response(WishlistSerializer(WishlistItem.objects.filter(user=request.user).select_related('product').prefetch_related('product__images'),many=True).data)
     def post(self,request):
