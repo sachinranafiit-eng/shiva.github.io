@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.utils import timezone
-from .models import Brand, ProductCategory, CommerceProduct, ProductImage, ProductSpecification, ProductDocument, ProductPriceAudit, ProductSource, Inquiry, ShoppingCart, CartItem, WishlistItem, CommerceOrder, CommerceOrderItem, CommercePayment
+from .models import Brand, ProductCategory, CommerceProduct, ProductImage, ProductSpecification, ProductDocument, ProductPriceAudit, ProductSource, Inquiry, ShoppingCart, CartItem, WishlistItem, CommerceOrder, CommerceOrderItem, CommercePayment, ProductImportBatch
 
 class ProductImageInline(admin.TabularInline):
     model = ProductImage
@@ -123,4 +123,14 @@ class CommercePaymentAdmin(admin.ModelAdmin):
     readonly_fields = tuple(f.name for f in CommercePayment._meta.fields)
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(ProductImportBatch)
+class ProductImportBatchAdmin(admin.ModelAdmin):
+    list_display = ('id', 'original_filename', 'status', 'total_rows', 'valid_rows', 'invalid_rows', 'created_by', 'approved_by', 'created_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('original_filename',)
+    readonly_fields = ('file', 'original_filename', 'status', 'total_rows', 'valid_rows', 'invalid_rows', 'staged_rows', 'error_report', 'created_by', 'approved_by', 'approved_at', 'created_at', 'updated_at')
+    def has_add_permission(self, request): return False
     def has_delete_permission(self, request, obj=None): return False
