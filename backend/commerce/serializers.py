@@ -101,28 +101,3 @@ class WishlistSerializer(serializers.ModelSerializer):
     class Meta:
         model = WishlistItem
         fields = ['id', 'product', 'created_at']
-, error_messages={'invalid': 'Enter a valid 6-digit Indian PIN code.'})
-    country = serializers.CharField(max_length=80, default='India')
-    payment_method = serializers.ChoiceField(choices=['cod', 'razorpay'])
-    customer_note = serializers.CharField(required=False, allow_blank=True)
-    def validate_phone(self, value):
-        digits = re.sub(r'\\D', '', value)
-        if not 10 <= len(digits) <= 15: raise serializers.ValidationError('Enter a valid phone number.')
-        return value.strip()
-
-class OrderItemSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = CommerceOrderItem
-        fields = ['sku_snapshot', 'name_snapshot', 'model_snapshot', 'quantity', 'unit_price', 'gst_rate', 'tax_amount', 'line_total']
-
-class OrderSerializer(serializers.ModelSerializer):
-    items = OrderItemSerializer(many=True, read_only=True)
-    class Meta:
-        model = CommerceOrder
-        fields = ['order_number', 'customer_name', 'phone', 'payment_method', 'payment_status', 'status', 'subtotal', 'tax_total', 'shipping_total', 'grand_total', 'items', 'created_at']
-
-class WishlistSerializer(serializers.ModelSerializer):
-    product = CommerceProductSerializer(read_only=True)
-    class Meta:
-        model = WishlistItem
-        fields = ['id', 'product', 'created_at']
